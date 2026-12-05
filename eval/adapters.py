@@ -201,3 +201,68 @@ def _k(s: str) -> int:
 
 
 ADAPTERS["aider"] = AiderAdapter
+
+
+class AntigravityAdapter:
+    """Second, different coding agent: Google Antigravity CLI (`agy -p`, Gemini 4 Hydrogen), headless.
+
+    Antigravity has its own MCP client, so in the WITH condition it reaches the SAME Meko datapack the Claude Code
+    agent writes to, through its own `call_mcp_tool`; nothing is pre-fetched for it. The Meko server is registered
+    once (`agy mcp add --header "Authorization: Bearer ..." meko https://mcp.mekodata.ai/mcp`) and switched with
+    `agy mcp enable/disable meko` per run, so runs must be sequential. agy has no system-prompt flag, so the
+    instructions (BASE_PROMPT, plus MEMORY_NOTE in WITH) are prepended to the task text in both conditions.
+    AGY_HOME points at the HOME that holds the signed-in Antigravity profile. Usage comes from agy's stream-json.
+    """
+
+    name = "antigravity"
+    model = _os.environ.get("AGY_MODEL", "gemini-4-hydrogen-low")
+
+    def _agy(self, *args, **kw):
+        env = dict(_os.environ, HOME=_os.environ.get("AGY_HOME", _os.path.expanduser("~")))
+        return _sp.run(["agy", *args], env=env, capture_output=True, text=True, **kw)
+
+    def run(self, ws, task, memory):
+        agent_id = f"{self.name}:shop"
+        text = BASE_PROMPT
+        if memory is not None:
+            cv = memory.conversation(agent_id)
+            text += "\n\n" + MEMORY_NOTE.format(agent=agent_id, dp=memory.datapack_id, cv=cv)
+        self._agy("mcp", "enable" if memory is not None else "disable", "meko", timeout=60)
+        r = self._agy("-p", text + "\n\nTask: " + task["prompt"], "--output-format", "stream-json",
+                      "--dangerously-skip-permissions", "--model", self.model, "--print-timeout", "840s",
+                      cwd=ws, timeout=900)
+        tdir = _os.environ.get("CC_TRANSCRIPT_DIR")
+        if tdir:
+            _os.makedirs(tdir, exist_ok=True)
+            tag = "with" if memory is not None else "without"
+            with open(_os.path.join(tdir, f"agy_task{task['id']}_{tag}_{_os.getpid()}_{int(__import__('time').time())}.jsonl"), "w") as fh:
+                fh.write(r.stdout)
+        result, calls, mcp_calls, used, returned = {}, 0, 0, [], []
+        for line in r.stdout.splitlines():
+            try:
+                ev = _json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("event") == "result":
+                result = ev.get("result", {})
+            su = ev.get("step_update") or {}
+            if su.get("state") not in ("DONE", "ERROR"):
+                continue
+            if su.get("step_type") == "agent_response":
+                calls += 1
+            ti = su.get("tool_info") or {}
+            if su.get("tool_name") == "call_mcp_tool" and (ti.get("parameters") or {}).get("ServerName") == "meko":
+                mcp_calls += 1
+                for h in _meko_hits(ti.get("output") or ""):
+                    returned.append(h.get("id"))
+                    if task["fact_marker"].lower() in h.get("memory", "").lower():
+                        used.append(h.get("id"))
+        u = result.get("usage", {})
+        return {"tokens_in": u.get("input_tokens", 0) + u.get("cache_read_tokens", 0),
+                "tokens_out": u.get("output_tokens", 0) + u.get("thinking_tokens", 0), "llm_calls": calls,
+                "memory_ids_used": sorted(set(filter(None, used))), "memory_ids_returned": sorted(set(filter(None, returned))),
+                "meko_tool_calls": mcp_calls, "fake": False, "cost_usd": 0.0, "model": self.model,
+                "notes": (result.get("response") or result.get("status") or r.stderr or "")[-300:]}
+
+
+ADAPTERS["antigravity"] = AntigravityAdapter

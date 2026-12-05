@@ -14,3 +14,6 @@ media/
 results/harness_smoke/
 results/transcripts/
 logs/
+.gemhome/
+.agyhome/
+.gemhome/
