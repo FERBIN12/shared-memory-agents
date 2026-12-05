@@ -1,0 +1,13 @@
+[project]
+name = "sharedmem"
+version = "0.1.0"
+description = "One Meko memory shared by every coding agent"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+markers = ["live: hits the real Meko MCP endpoint (needs MEKO_API_KEY)"]

@@ -1,0 +1,13 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+results/raw/
+*.mp4
+*.mov
+*.png
+*.gif
+*.wav
+media/
