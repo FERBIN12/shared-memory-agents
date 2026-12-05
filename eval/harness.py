@@ -23,9 +23,30 @@ def load_tasks() -> list[dict]:
 DOC_HEADER = "Team conventions and incident notes (the same facts the teacher agent stored in Meko), follow them:"
 
 
-def team_doc(tasks: list[dict] | None = None) -> str:
-    """The DOC baseline: every hidden fact pasted as one notes document (what a CONVENTIONS.md would hold)."""
-    return DOC_HEADER + "\n" + "\n".join(f"- {t['fact']}" for t in (tasks or load_tasks()))
+def load_distractors(n: int) -> list[str]:
+    """First n SYNTHETIC distractor facts from fixtures/distractors.json (see scripts/gen_distractors.py)."""
+    if n <= 0:
+        return []
+    rows = json.loads((FIX / "distractors.json").read_text())["facts"]
+    return [r["fact"] for r in rows[:n]]
+
+
+def all_facts(n_distractors: int = 0, seed: int = 7) -> list[str]:
+    """The 10 real facts plus the first n distractors, shuffled with a fixed seed (same order for DOC and teach)."""
+    import random
+    facts = [t["fact"] for t in load_tasks()] + load_distractors(n_distractors)
+    if n_distractors:
+        random.Random(seed).shuffle(facts)
+    return facts
+
+
+def team_doc(tasks: list[dict] | None = None, n_distractors: int = 0) -> str:
+    """The DOC baseline: every hidden fact (+ n distractors, shuffled) pasted as one notes document."""
+    if n_distractors:
+        facts = all_facts(n_distractors)
+    else:
+        facts = [t["fact"] for t in (tasks or load_tasks())]
+    return DOC_HEADER + "\n" + "\n".join(f"- {f}" for f in facts)
 
 
 def fresh_workspace(parent: pathlib.Path) -> pathlib.Path:

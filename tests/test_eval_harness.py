@@ -64,3 +64,18 @@ def test_max_cost_stops_new_runs(tmp_path, monkeypatch):
     monkeypatch.setattr(adapters.ScriptedAgent, "run", lambda self, *a, **k: {**orig(self, *a, **k), "cost_usd": 0.6})
     out, rows = run("scripted", "local", True, 1, None, tmp_path, conditions=("doc",), max_cost=1.0)
     assert len(rows) == 2  # 0.6 + 0.6 >= 1.0, third run never starts
+
+
+def test_distractors_scaling_doc_and_teach_order():
+    from eval.harness import all_facts, load_distractors, team_doc
+    import json as _j
+    from eval.harness import FIX
+    assert "SYNTHETIC" in _j.loads((FIX / "distractors.json").read_text())["_note"]
+    assert len(load_distractors(500)) == 500 and len(set(load_distractors(500))) == 500
+    facts = all_facts(100)
+    assert len(facts) == 110 and facts == all_facts(100)  # deterministic
+    doc = team_doc(n_distractors=100)
+    for t in load_tasks():
+        assert t["fact"] in doc
+    assert team_doc() == team_doc(n_distractors=0)
+    assert set(facts) >= set(load_distractors(100))

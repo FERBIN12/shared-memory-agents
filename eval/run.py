@@ -17,36 +17,42 @@ import tempfile
 import time
 
 from .adapters import ADAPTERS
-from .harness import ROOT, LocalMemory, fresh_workspace, load_tasks, run_hidden_check, team_doc
+from .harness import ROOT, LocalMemory, all_facts, fresh_workspace, load_tasks, run_hidden_check, team_doc
 
 CONDITIONS = ("without", "with", "doc")
 
 TEACHER = "claude_code:shop"
 
 
-def make_memory(kind: str, teach: bool, tasks: list[dict]):
+def make_memory(kind: str, teach: bool, tasks: list[dict], datapack: str = "contextcon-demo", n_distractors: int = 0):
     if kind == "local":
         mem = LocalMemory()
         teach = True  # local memory starts empty every run
     else:
         from sharedmem import HttpTransport, MekoClient, SharedMemory
-        mem = SharedMemory.open(MekoClient(HttpTransport()), "contextcon-demo")
+        mem = SharedMemory.open(MekoClient(HttpTransport()), datapack)
     if teach:
         # Stand-in for the teach phase: the teacher agent records each fact once.
         # With Meko this writes real rows, so pass --teach only once per datapack.
-        for t in tasks:
-            mem.add_memory(TEACHER, t["fact"], ["task-" + t["id"]])
+        if n_distractors:
+            # scaling test: the 10 real facts + N synthetic distractors, same shuffled order as the DOC condition
+            for i, f in enumerate(all_facts(n_distractors)):
+                mem.add_memory(TEACHER, f, ["scale-%d" % i])
+        else:
+            for t in tasks:
+                mem.add_memory(TEACHER, t["fact"], ["task-" + t["id"]])
     return mem
 
 
 def run(agent: str, memory_kind: str, teach: bool, repeats: int, only: list[str] | None, out_dir: pathlib.Path,
-        conditions=("without", "with"), max_cost: float | None = None):
+        conditions=("without", "with"), max_cost: float | None = None, n_distractors: int = 0,
+        datapack: str = "contextcon-demo"):
     tasks = [t for t in load_tasks() if not only or t["id"] in only]
-    mem = make_memory(memory_kind, teach, tasks) if "with" in conditions else None
-    doc = team_doc()  # always all 10 facts, whatever subset of tasks runs
+    mem = make_memory(memory_kind, teach, tasks, datapack, n_distractors) if "with" in conditions else None
+    doc = team_doc(n_distractors=n_distractors)  # all 10 facts (+N distractors), whatever subset of tasks runs
     spent = 0.0
     adapter = ADAPTERS[agent]()
-    run_id = f"{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}_{agent}_{memory_kind if 'with' in conditions else '-'.join(conditions)}"
+    run_id = f"{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}_{agent}_{memory_kind if 'with' in conditions else '-'.join(conditions)}{f'_n{n_distractors}' if n_distractors else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{run_id}.jsonl"
     rows = []
@@ -66,7 +72,7 @@ def run(agent: str, memory_kind: str, teach: bool, repeats: int, only: list[str]
                         mem.record_decision(f"{adapter.name}:shop", usage["memory_ids_used"],
                                             "pass" if passed else "fail", task=f"task {t['id']}")
                     row = {"run_id": run_id, "task": t["id"], "condition": cond, "repeat": rep, "agent": adapter.name,
-                           "memory": memory_kind if cond == "with" else ("doc" if cond == "doc" else None), "passed": passed,
+                           "memory": memory_kind if cond == "with" else ("doc" if cond == "doc" else None), "passed": passed, "n_distractors": n_distractors,
                            "wall_s": round(time.time() - t0, 2), **usage,
                            "check_tail": "" if passed else check_out[-300:]}
                     spent += row.get("cost_usd") or 0.0
@@ -96,9 +102,11 @@ if __name__ == "__main__":
     ap.add_argument("--tasks", nargs="*")
     ap.add_argument("--conditions", nargs="+", default=["without", "with"], choices=CONDITIONS)
     ap.add_argument("--max-cost", type=float, default=None, help="stop starting new runs once total cost_usd reaches this")
+    ap.add_argument("--distractors", type=int, default=0, help="scaling test: add N synthetic distractor facts")
+    ap.add_argument("--datapack", default="contextcon-demo", help="Meko datapack name (use a separate one per N)")
     ap.add_argument("--out", default=str(ROOT / "results"))
     a = ap.parse_args()
     path, rows = run(a.agent, a.memory, a.teach, a.repeats, a.tasks, pathlib.Path(a.out),
-                     tuple(a.conditions), a.max_cost)
+                     tuple(a.conditions), a.max_cost, a.distractors, a.datapack)
     print(json.dumps(summarize(rows), indent=2))
     print(f"-> {path}")
