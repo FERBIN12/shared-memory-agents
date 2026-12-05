@@ -2,19 +2,11 @@
 
 Interface: run(ws: Path, task: dict, memory) -> dict with keys
   tokens_in, tokens_out, llm_calls, memory_ids_used (list), fake (bool), notes (str)
-`memory` is None for the WITHOUT-Meko condition.
+`memory` is None for the WITHOUT-Meko and DOC conditions. `doc` (DOC condition only) is the full team notes
+text, pasted into the agent's instructions instead of attaching Meko.
 
-TODO real adapters (not wired yet, no LLM spend so far):
-- ClaudeCodeAdapter: `claude -p "<task prompt>" --model claude-haiku-5-5 --output-format json
-  --max-turns 15` run with cwd=ws. WITH condition adds the Meko MCP server for that run only
-  (`--mcp-config meko.json`, Bearer key from MEKO_API_KEY) and a system note: "search shared memory
-  before editing". Tokens and turns come from the JSON result's usage fields. Haiku is the cheapest
-  Claude model that edits code reliably.
-- AiderAdapter (second, non-Codex agent): `aider --yes --no-git --message "<prompt>" <files>` with a
-  small cheap model (a local Ollama model such as qwen2.5-coder 7B, so zero API cost; Haiku as a
-  fallback). Aider has no MCP client, so the WITH condition calls sharedmem.SharedMemory.search() on the
-  task prompt and prepends the hits to the message; ids used are logged as the decision trace.
-  Tokens from aider's --analytics-log / reported usage.
+Adapters: ScriptedAgent (zero-spend fake for tests), ClaudeCodeAdapter, AntigravityAdapter, AiderAdapter (tried,
+parked: a local 3B model could not do the tasks).
 """
 from __future__ import annotations
 
@@ -31,8 +23,10 @@ class ScriptedAgent:
 
     name = "scripted-fake"
 
-    def run(self, ws, task, memory):
-        context, used = "", []
+    def run(self, ws, task, memory, doc=None):
+        context, used = doc or "", []
+        if doc and task["fact_marker"].lower() in doc.lower():
+            used = ["doc"]
         if memory is not None:
             hits = memory.search(task["prompt"], agent_id=f"{self.name}:shop", limit=10)
             good = [h for h in hits if task["fact_marker"].lower() in h.get("memory", "").lower()]
@@ -93,9 +87,9 @@ class ClaudeCodeAdapter:
     model = _os.environ.get("CC_MODEL", "claude-haiku-5-5")
     max_turns = int(_os.environ.get("CC_MAX_TURNS", "20"))
 
-    def run(self, ws, task, memory):
+    def run(self, ws, task, memory, doc=None):
         agent_id = f"{self.name}:shop"
-        system = BASE_PROMPT
+        system = BASE_PROMPT + ("\n\n" + doc if doc else "")
         cmd = ["claude", "-p", task["prompt"], "--model", self.model, "--output-format", "stream-json",
                "--verbose", "--max-turns", str(self.max_turns), "--setting-sources", "project,local",
                "--no-session-persistence", "--permission-mode", "bypassPermissions", "--strict-mcp-config",
@@ -118,7 +112,7 @@ class ClaudeCodeAdapter:
         tdir = _os.environ.get("CC_TRANSCRIPT_DIR")
         if tdir:
             _os.makedirs(tdir, exist_ok=True)
-            tag = "with" if memory is not None else "without"
+            tag = "with" if memory is not None else ("doc" if doc else "without")
             with open(_os.path.join(tdir, f"task{task['id']}_{tag}_{_os.getpid()}_{int(__import__('time').time())}.jsonl"), "w") as fh:
                 fh.write(r.stdout)
         result, searches, used, returned = {}, 0, [], []
@@ -165,9 +159,9 @@ class AiderAdapter:
     name = "aider"
     model = _os.environ.get("AIDER_MODEL", "ollama_chat/qwen2.5:3b")
 
-    def run(self, ws, task, memory):
+    def run(self, ws, task, memory, doc=None):
         agent_id = f"{self.name}:shop"
-        msg, used, returned = task["prompt"], [], []
+        msg, used, returned = (doc + "\n\nTask: " if doc else "") + task["prompt"], [], []
         if memory is not None:
             hits = memory.search(task["prompt"], agent_id=agent_id, limit=5)
             returned = [h.get("id") for h in hits]
@@ -221,9 +215,9 @@ class AntigravityAdapter:
         env = dict(_os.environ, HOME=_os.environ.get("AGY_HOME", _os.path.expanduser("~")))
         return _sp.run(["agy", *args], env=env, capture_output=True, text=True, **kw)
 
-    def run(self, ws, task, memory):
+    def run(self, ws, task, memory, doc=None):
         agent_id = f"{self.name}:shop"
-        text = BASE_PROMPT
+        text = BASE_PROMPT + ("\n\n" + doc if doc else "")
         if memory is not None:
             cv = memory.conversation(agent_id)
             text += "\n\n" + MEMORY_NOTE.format(agent=agent_id, dp=memory.datapack_id, cv=cv)

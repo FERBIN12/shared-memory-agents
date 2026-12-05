@@ -1,9 +1,11 @@
-# Task set (spec only, not run yet)
+# Task set
 
-A tiny shop backend repo (`fixture/`, about 300 lines of Python). Each task is a one-paragraph request to a coding
-agent plus hidden pytest checks the agent never sees. Every task depends on knowledge that is NOT in the task text
-and is hard to infer from the code alone: a team convention or the fix for a past failure. Agent A (Claude Code)
-meets each fact first in a "teach" session; agent B (Aider) then gets the "test" task.
+A tiny shop backend repo (`fixtures/shop/`, about 300 lines of Python). Each task is a one-paragraph request to a coding
+agent plus hidden pytest checks the agent never sees. Every task depends on knowledge that is NOT in the task text:
+a team convention or the fix for a past failure. Measured: Claude Code without memory still inferred 7 of the 10
+from the code; tasks 03, 05 and 10 it never passed without memory (results/claude_code_eval_1205.md). The facts were written to Meko
+once under the agent id `claude_code:shop` (`python -m eval.run --teach`); each test agent (Claude Code, Google
+Antigravity CLI) then gets the task in a fresh workspace. Exact prompts and facts: `fixtures/tasks.json`.
 
 | # | Task given to the agent | Hidden fact (seeded by agent A's session) | Hidden check |
 |---|---|---|---|

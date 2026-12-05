@@ -20,6 +20,14 @@ def load_tasks() -> list[dict]:
     return json.loads((FIX / "tasks.json").read_text())
 
 
+DOC_HEADER = "Team conventions and incident notes (the same facts the teacher agent stored in Meko), follow them:"
+
+
+def team_doc(tasks: list[dict] | None = None) -> str:
+    """The DOC baseline: every hidden fact pasted as one notes document (what a CONVENTIONS.md would hold)."""
+    return DOC_HEADER + "\n" + "\n".join(f"- {t['fact']}" for t in (tasks or load_tasks()))
+
+
 def fresh_workspace(parent: pathlib.Path) -> pathlib.Path:
     ws = parent / "ws"
     shutil.copytree(SHOP, ws, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))

@@ -41,3 +41,26 @@ def test_end_to_end_scripted_local(tmp_path):
     assert s["with"]["fake"] is True
     # every WITH pass is backed by a memory id (decision trace)
     assert all(r["memory_ids_used"] for r in rows if r["condition"] == "with" and r["passed"])
+
+
+def test_team_doc_holds_every_fact():
+    from eval.harness import team_doc
+    doc = team_doc()
+    for t in load_tasks():
+        assert t["fact"] in doc
+
+
+def test_doc_condition_needs_no_memory_and_is_logged(tmp_path):
+    out, rows = run("scripted", "meko", False, 1, ["01", "03"], tmp_path, conditions=("doc",))
+    assert "meko" not in out.name  # no Meko client was opened for a DOC-only run
+    assert [r["condition"] for r in rows] == ["doc", "doc"]
+    assert all(r["memory"] == "doc" and r["passed"] for r in rows)
+    assert summarize(rows)["doc"]["pass_rate"] == 1.0
+
+
+def test_max_cost_stops_new_runs(tmp_path, monkeypatch):
+    from eval import adapters
+    orig = adapters.ScriptedAgent.run
+    monkeypatch.setattr(adapters.ScriptedAgent, "run", lambda self, *a, **k: {**orig(self, *a, **k), "cost_usd": 0.6})
+    out, rows = run("scripted", "local", True, 1, None, tmp_path, conditions=("doc",), max_cost=1.0)
+    assert len(rows) == 2  # 0.6 + 0.6 >= 1.0, third run never starts

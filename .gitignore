@@ -17,3 +17,8 @@ logs/
 .gemhome/
 .agyhome/
 .gemhome/
+video/
+dp.json
+.mcp.json
+mcp_config.json
+*mcp*.json
