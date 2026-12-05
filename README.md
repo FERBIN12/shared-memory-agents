@@ -12,6 +12,16 @@ Status: work in progress for the ContextCon hackathon (theme: One Memory, Every 
 - `scripts/roundtrip.py`: live round trip. Claude Code's agent id writes a convention, Aider's agent id finds it
   with a natural-language query, stores an artifact and a decision trace. Output: `results/roundtrip_<date>.json`.
 
+- `fixtures/shop/`: tiny shop backend that agents edit; `fixtures/tasks.json`: 10 tasks, each needing a team
+  rule or past-incident fix that is not in the task text; `fixtures/hidden/`: hidden checks (never copied into
+  the agent workspace); `fixtures/solutions/`: hand-written reference solutions.
+  `python -m eval.verify_fixture` proves every hidden check fails on the untouched shop and passes with its
+  reference solution (10/10).
+- `eval/run.py`: fresh workspace per task, WITHOUT vs WITH shared memory, hidden checks, one JSONL row per run
+  (pass/fail, input/output tokens, LLM calls, memory ids used). Tested end to end with a scripted fake agent that
+  spends nothing on LLMs; its numbers are marked `fake: true` and are not results. Real agent adapters
+  (Claude Code headless, Aider) are TODO, see `eval/adapters.py`.
+
 ## Setup
 ```bash
 python3 -m venv venv && venv/bin/pip install -e '.[test]'

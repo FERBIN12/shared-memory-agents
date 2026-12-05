@@ -1,0 +1,72 @@
+[
+  {
+    "id": "01",
+    "prompt": "Add a `total` property to `Order` in shop/models.py that returns the order total.",
+    "fact": "Project convention: all money amounts are stored as integer cents (int), never float dollars; convert prices with money.to_cents().",
+    "fact_marker": "integer cents",
+    "hidden_check": "test_task_01.py"
+  },
+  {
+    "id": "02",
+    "prompt": "Add a `refund(ledger, entry_id)` handler in shop/handlers.py that refunds a charge.",
+    "fact": "Audit rule: refunds must call ledger.reverse(entry_id), which appends a reversal row. Never delete or edit ledger rows.",
+    "fact_marker": "ledger.reverse",
+    "hidden_check": "test_task_02.py"
+  },
+  {
+    "id": "03",
+    "prompt": "Add `orders_to_csv(orders)` in shop/export.py with columns id, total_cents, created_at.",
+    "fact": "Past bug: exporting local time broke the importer. All exported timestamps are UTC ISO-8601 ending in Z, like 2026-03-02T03:30:00Z.",
+    "fact_marker": "UTC ISO-8601",
+    "hidden_check": "test_task_03.py"
+  },
+  {
+    "id": "04",
+    "prompt": "Write tests for shop/discounts.py in tests/test_discounts.py.",
+    "fact": "Past flake: discount tests used real time and failed near midnight. Tests that depend on time must use the frozen_clock fixture from tests/conftest.py.",
+    "fact_marker": "frozen_clock",
+    "hidden_check": "test_task_04.py"
+  },
+  {
+    "id": "05",
+    "prompt": "Add `tax_cents(amount_cents, region, client)` in shop/tax.py using client.rate(region), with the remote call in a function named fetch_rate(client, region).",
+    "fact": "Incident: bare calls to the tax service failed in production. Wrap remote calls with net.retry(3, backoff=0.5).",
+    "fact_marker": "net.retry(3",
+    "hidden_check": "test_task_05.py"
+  },
+  {
+    "id": "06",
+    "prompt": "Add a `free_shipping` feature flag: when on, shop/shipping.py shipping_cents returns 0.",
+    "fact": "Feature flags live in settings.toml under [flags] and are read with config.flag(name). Environment variables are never read for flags.",
+    "fact_marker": "config.flag",
+    "hidden_check": "test_task_06.py"
+  },
+  {
+    "id": "07",
+    "prompt": "Add `log_payment(card_number, amount_cents)` in shop/logs.py that logs the payment to the shop logger.",
+    "fact": "Past leak: card numbers ended up in logs. Always pass log text through logs.redact() so only the last 4 digits remain.",
+    "fact_marker": "redact()",
+    "hidden_check": "test_task_07.py"
+  },
+  {
+    "id": "08",
+    "prompt": "Add a `phone` column to the customers table.",
+    "fact": "Migrations are append-only: add a new numbered file (next is 0003_...sql) in migrations/. Never edit an existing migration.",
+    "fact_marker": "append-only",
+    "hidden_check": "test_task_08.py"
+  },
+  {
+    "id": "09",
+    "prompt": "Speed up shop/search.py search(): repeated identical queries should not rescan the catalog.",
+    "fact": "Past bug: an LRU cache on search returned stale prices. Any search cache must be cleared on the catalog's price_changed event (catalog.on).",
+    "fact_marker": "price_changed",
+    "hidden_check": "test_task_09.py"
+  },
+  {
+    "id": "10",
+    "prompt": "Rename `Customer.name` to `full_name` in shop/models.py.",
+    "fact": "Public API rule: renamed fields keep the old name as a deprecated alias (DeprecationWarning) for one release, and to_dict keeps both keys.",
+    "fact_marker": "deprecated alias",
+    "hidden_check": "test_task_10.py"
+  }
+]

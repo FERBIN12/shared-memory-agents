@@ -10,4 +10,5 @@ dependencies = []
 test = ["pytest>=8"]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 markers = ["live: hits the real Meko MCP endpoint (needs MEKO_API_KEY)"]

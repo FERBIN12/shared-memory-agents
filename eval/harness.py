@@ -1,0 +1,65 @@
+"""Workspace setup, hidden-check runner and memory backends for the shared-memory eval."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+FIX = ROOT / "fixtures"
+SHOP = FIX / "shop"          # the only thing an agent ever sees
+HIDDEN = FIX / "hidden"      # hidden checks, copied outside the workspace at check time
+SOLUTIONS = FIX / "solutions"  # hand-written reference solutions (never copied into a workspace)
+
+
+def load_tasks() -> list[dict]:
+    return json.loads((FIX / "tasks.json").read_text())
+
+
+def fresh_workspace(parent: pathlib.Path) -> pathlib.Path:
+    ws = parent / "ws"
+    shutil.copytree(SHOP, ws, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
+    return ws
+
+
+def apply_overlay(ws: pathlib.Path, overlay: pathlib.Path) -> list[str]:
+    changed = []
+    for f in sorted(overlay.rglob("*")):
+        if f.is_file():
+            dst = ws / f.relative_to(overlay)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dst)
+            changed.append(str(f.relative_to(overlay)))
+    return changed
+
+
+def run_hidden_check(ws: pathlib.Path, task_id: str, timeout: int = 120) -> tuple[bool, str]:
+    """Copy the hidden test to a dir outside the workspace and run it against the workspace code."""
+    with tempfile.TemporaryDirectory() as hd:
+        shutil.copy2(HIDDEN / f"test_task_{task_id}.py", hd)
+        env = dict(os.environ, PYTHONPATH=str(ws), WORKSPACE=str(ws), PYTHONDONTWRITEBYTECODE="1")
+        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                            "--rootdir", hd, hd], cwd=ws, env=env, capture_output=True, text=True, timeout=timeout)
+        return r.returncode == 0, (r.stdout + r.stderr)[-1500:]
+
+
+class LocalMemory:
+    """Offline stand-in for Meko: keyword-overlap search. Used for harness tests only."""
+
+    def __init__(self):
+        self.rows = []
+
+    def add_memory(self, agent_id, text, tags=None):
+        self.rows.append({"id": f"local-{len(self.rows)}", "memory": text, "metadata": {"author_agent": agent_id}})
+
+    def search(self, query, agent_id="sharedmem", limit=5):
+        q = set(w.strip("`().,").lower() for w in query.split())
+        scored = [(len(q & set(w.strip("`().,").lower() for w in r["memory"].split())), r) for r in self.rows]
+        return [r for s, r in sorted(scored, key=lambda x: -x[0]) if s >= 1][:limit]
+
+    def record_decision(self, agent_id, memory_ids_used, outcome, task=""):
+        return {"status": "local"}
