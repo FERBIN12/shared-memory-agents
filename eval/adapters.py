@@ -47,3 +47,157 @@ class ScriptedAgent:
 
 
 ADAPTERS = {"scripted": ScriptedAgent}
+
+
+import json as _json
+import os as _os
+import subprocess as _sp
+import tempfile as _tf
+
+BASE_PROMPT = ("You are working in a small Python shop backend (package `shop/`). Make the change the task asks "
+               "for by editing files in the current directory, keep the existing tests passing, then stop. "
+               "Do not ask questions.")
+MEMORY_NOTE = ("This team shares one memory across coding agents in Meko (MCP server `meko`). BEFORE editing, call "
+               "the meko tool memory_search with query=<a short description of what you are about to change>, "
+               "agent_id=\"{agent}\", datapack_id=\"{dp}\", conversation_id=\"{cv}\", limit=5, and follow any "
+               "project conventions, audit rules or past-bug notes it returns.")
+
+
+def _meko_hits(content) -> list[dict]:
+    """Memory rows inside a Meko memory_search tool result (content is a JSON string or a list of text blocks)."""
+    blobs = [content] if isinstance(content, str) else [b.get("text", "") for b in content or [] if isinstance(b, dict)]
+    hits = []
+    for blob in blobs:
+        try:
+            body = _json.loads(blob)
+            body = body.get("result", body) if isinstance(body, dict) else body
+            if isinstance(body, str):
+                body = _json.loads(body)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(body, dict):
+            hits += [h for h in body.get("results", []) if isinstance(h, dict) and "memory" in h]
+    return hits
+
+
+class ClaudeCodeAdapter:
+    """Real agent: Claude Code headless (`claude -p`) on a Haiku-class model.
+
+    WITH condition: the Meko MCP server is attached for that run only (--strict-mcp-config) and the system
+    prompt tells the agent where the shared memory lives; the agent decides what to search. WITHOUT: same
+    prompt, no MCP server. User settings/plugins are not loaded (--setting-sources project,local) so runs are
+    reproducible. Usage numbers come from Claude Code's own JSON result.
+    """
+
+    name = "claude_code"
+    model = _os.environ.get("CC_MODEL", "claude-haiku-5-5")
+    max_turns = int(_os.environ.get("CC_MAX_TURNS", "20"))
+
+    def run(self, ws, task, memory):
+        agent_id = f"{self.name}:shop"
+        system = BASE_PROMPT
+        cmd = ["claude", "-p", task["prompt"], "--model", self.model, "--output-format", "stream-json",
+               "--verbose", "--max-turns", str(self.max_turns), "--setting-sources", "project,local",
+               "--no-session-persistence", "--permission-mode", "bypassPermissions", "--strict-mcp-config",
+               "--disallowedTools", "WebSearch", "WebFetch", "Agent", "Task"]
+        cfg = None
+        if memory is not None:
+            cv = memory.conversation(agent_id)
+            system += "\n\n" + MEMORY_NOTE.format(agent=agent_id, dp=memory.datapack_id, cv=cv)
+            cfg = _tf.NamedTemporaryFile("w", suffix=".json", delete=False)
+            _json.dump({"mcpServers": {"meko": {"type": "http", "url": "https://mcp.mekodata.ai/mcp",
+                        "headers": {"Authorization": "Bearer " + _os.environ["MEKO_API_KEY"]}}}}, cfg)
+            cfg.close()
+            cmd += ["--mcp-config", cfg.name]
+        cmd += ["--append-system-prompt", system]
+        try:
+            r = _sp.run(cmd, cwd=ws, capture_output=True, text=True, timeout=900)
+        finally:
+            if cfg:
+                _os.unlink(cfg.name)
+        tdir = _os.environ.get("CC_TRANSCRIPT_DIR")
+        if tdir:
+            _os.makedirs(tdir, exist_ok=True)
+            tag = "with" if memory is not None else "without"
+            with open(_os.path.join(tdir, f"task{task['id']}_{tag}_{_os.getpid()}_{int(__import__('time').time())}.jsonl"), "w") as fh:
+                fh.write(r.stdout)
+        result, searches, used, returned = {}, 0, [], []
+        for line in r.stdout.splitlines():
+            try:
+                ev = _json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("type") == "result":
+                result = ev
+            for part in (ev.get("message") or {}).get("content") or []:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "tool_use" and part.get("name", "").startswith("mcp__meko__"):
+                    searches += 1
+                if part.get("type") == "tool_result":
+                    for h in _meko_hits(part.get("content")):
+                        returned.append(h.get("id"))
+                        if task["fact_marker"].lower() in h.get("memory", "").lower():
+                            used.append(h.get("id"))
+        u = result.get("usage", {})
+        tin = u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
+        return {"tokens_in": tin, "tokens_out": u.get("output_tokens", 0), "llm_calls": result.get("num_turns", 0),
+                "memory_ids_used": sorted(set(used)), "fake": False, "cost_usd": result.get("total_cost_usd"),
+                "meko_tool_calls": searches, "memory_ids_returned": sorted(set(filter(None, returned))), "model": self.model,
+                "notes": (result.get("result") or r.stderr or "")[-300:]}
+
+
+ADAPTERS["claude_code"] = ClaudeCodeAdapter
+
+
+import re as _re
+
+
+class AiderAdapter:
+    """Second, different coding agent: Aider driving a small local model through Ollama (zero API cost).
+
+    Aider has no MCP client, so in the WITH condition this adapter asks Meko itself
+    (SharedMemory.memory_search on the task prompt, same datapack the Claude Code agent uses) and puts the hits
+    at the top of the message. Ids returned and ids that held the task's fact are logged for the decision trace.
+    Run under the shared GPU lock (scripts/run_aider_eval.sh).
+    """
+
+    name = "aider"
+    model = _os.environ.get("AIDER_MODEL", "ollama_chat/qwen2.5:3b")
+
+    def run(self, ws, task, memory):
+        agent_id = f"{self.name}:shop"
+        msg, used, returned = task["prompt"], [], []
+        if memory is not None:
+            hits = memory.search(task["prompt"], agent_id=agent_id, limit=5)
+            returned = [h.get("id") for h in hits]
+            used = [h.get("id") for h in hits if task["fact_marker"].lower() in h.get("memory", "").lower()]
+            notes = "\n".join(f"- {h.get('memory', '')}" for h in hits)
+            msg = f"Team memory (shared by other coding agents on this repo), follow it:\n{notes}\n\nTask: {msg}"
+        files = sorted(str(p.relative_to(ws)) for p in (ws / "shop").glob("*.py"))
+        for m in _re.findall(r"tests/[\w/]+\.py", task["prompt"]):
+            (ws / m).parent.mkdir(parents=True, exist_ok=True)
+            (ws / m).touch()
+            files.append(m)
+        if (ws / "tests" / "conftest.py").exists():
+            files.append("tests/conftest.py")
+        cmd = ["aider", "--model", self.model, "--yes-always", "--no-git", "--no-auto-commits",
+               "--no-show-model-warnings", "--no-check-update", "--no-analytics", "--no-pretty", "--no-stream",
+               "--edit-format", _os.environ.get("AIDER_EDIT_FORMAT", "whole"), "--map-tokens", "0",
+               "--message", msg, *dict.fromkeys(files)]
+        env = dict(_os.environ, OLLAMA_API_BASE=_os.environ.get("OLLAMA_API_BASE", "http://127.0.0.1:11434"))
+        r = _sp.run(cmd, cwd=ws, capture_output=True, text=True, timeout=900, env=env)
+        out = r.stdout + r.stderr
+        sent = sum(_k(a) for a in _re.findall(r"Tokens: ([\d.,]+k?) sent", out))
+        recv = sum(_k(a) for a in _re.findall(r"([\d.,]+k?) received", out))
+        return {"tokens_in": sent, "tokens_out": recv, "llm_calls": max(1, len(_re.findall(r"Tokens: ", out))),
+                "memory_ids_used": sorted(set(filter(None, used))), "memory_ids_returned": sorted(set(filter(None, returned))),
+                "fake": False, "cost_usd": 0.0, "model": self.model, "notes": out[-300:]}
+
+
+def _k(s: str) -> int:
+    s = s.replace(",", "")
+    return int(float(s[:-1]) * 1000) if s.endswith("k") else int(float(s))
+
+
+ADAPTERS["aider"] = AiderAdapter

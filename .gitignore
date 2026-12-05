@@ -12,3 +12,5 @@ results/raw/
 *.wav
 media/
 results/harness_smoke/
+results/transcripts/
+logs/
