@@ -70,8 +70,8 @@ diff mode got stuck in retry loops, so it was replaced by Antigravity. The adapt
 
 ## Trace page
 `docs/trace.html` is a static page (no external scripts): for each task it shows the shared fact stored in Meko and
-how each agent did with and without it, built only from the result files. Open it in a browser
-(`xdg-open docs/trace.html` or `open docs/trace.html`), or rebuild it:
+how each agent did with and without it, built only from the result files. Live:
+https://ferbin12.github.io/shared-memory-agents/trace.html . Locally: open `docs/trace.html` in a browser. Rebuild it:
 ```bash
 venv/bin/python scripts/trace_view.py results/20261205_092515_claude_code_meko.jsonl results/20261205_123403_antigravity_meko.jsonl > docs/trace.html
 ```
