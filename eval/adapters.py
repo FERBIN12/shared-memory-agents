@@ -262,6 +262,7 @@ class AntigravityAdapter:
                 "tokens_out": u.get("output_tokens", 0) + u.get("thinking_tokens", 0), "llm_calls": calls,
                 "memory_ids_used": sorted(set(filter(None, used))), "memory_ids_returned": sorted(set(filter(None, returned))),
                 "meko_tool_calls": mcp_calls, "fake": False, "cost_usd": 0.0, "model": self.model,
+                "infra_error": result.get("error") if result.get("status") == "ERROR" else None,
                 "notes": (result.get("response") or result.get("status") or r.stderr or "")[-300:]}
 
 
