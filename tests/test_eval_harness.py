@@ -79,3 +79,27 @@ def test_distractors_scaling_doc_and_teach_order():
         assert t["fact"] in doc
     assert team_doc() == team_doc(n_distractors=0)
     assert set(facts) >= set(load_distractors(100))
+
+
+def test_retrieval_hint_is_generic_and_only_in_with_hint(tmp_path, monkeypatch):
+    from eval.adapters import HINT_NOTE
+    low = HINT_NOTE.lower()
+    for t in load_tasks():
+        assert t["fact_marker"].lower() not in low, t["id"]  # no hidden-fact marker leaks into the hint
+        assert t["fact"].lower() not in low
+    for word in ("cents", "ledger", "utc", "iso-8601", "frozen", "retry(", "config.flag", "redact", "append-only",
+                 "price_changed", "alias", "deprecat"):
+        assert word not in low, word
+    # the scripted agent sees the hint kwarg only in with_hint, and with_hint opens memory like `with`
+    seen = []
+    from eval import adapters
+    orig = adapters.ScriptedAgent.run
+    monkeypatch.setattr(adapters.ScriptedAgent, "run",
+                        lambda self, ws, task, memory, doc=None, hint=None: (seen.append((memory is not None, hint)),
+                                                                             orig(self, ws, task, memory, doc))[1])
+    out, rows = run("scripted", "local", True, 1, ["01"], tmp_path, conditions=("with", "with_hint"))
+    assert "local-hint" in out.name
+    assert seen == [(True, None), (True, HINT_NOTE)]
+    assert [r["condition"] for r in rows] == ["with", "with_hint"]
+    assert all(r["memory"] == "local" for r in rows)
+    assert summarize(rows)["with_hint"]["n"] == 1

@@ -4,7 +4,8 @@ Usage:
   python -m eval.run --agent scripted --memory local            # offline, zero spend
   python -m eval.run --agent scripted --memory meko --teach     # real Meko search, still zero LLM spend
   python -m eval.run --agent claude_code --conditions doc --max-cost 1.0   # DOC baseline only, spend-capped
-Conditions: without (no shared memory), with (Meko attached), doc (no Meko, all team facts pasted in the prompt).
+Conditions: without (no shared memory), with (Meko attached), doc (no Meko, all team facts pasted in the prompt),
+with_hint (Meko attached + one generic "search by topic words, retry if nothing relevant" instruction, HINT_NOTE).
 Output: results/<run_id>.jsonl, one row per (task, condition, repeat), plus a summary on stdout.
 """
 from __future__ import annotations
@@ -16,10 +17,11 @@ import pathlib
 import tempfile
 import time
 
-from .adapters import ADAPTERS
+from .adapters import ADAPTERS, HINT_NOTE
 from .harness import ROOT, LocalMemory, all_facts, fresh_workspace, load_tasks, run_hidden_check, team_doc
 
-CONDITIONS = ("without", "with", "doc")
+CONDITIONS = ("without", "with", "doc", "with_hint")
+MEMORY_CONDITIONS = ("with", "with_hint")
 
 TEACHER = "claude_code:shop"
 
@@ -48,11 +50,12 @@ def run(agent: str, memory_kind: str, teach: bool, repeats: int, only: list[str]
         conditions=("without", "with"), max_cost: float | None = None, n_distractors: int = 0,
         datapack: str = "contextcon-demo"):
     tasks = [t for t in load_tasks() if not only or t["id"] in only]
-    mem = make_memory(memory_kind, teach, tasks, datapack, n_distractors) if "with" in conditions else None
+    uses_mem = any(c in MEMORY_CONDITIONS for c in conditions)
+    mem = make_memory(memory_kind, teach, tasks, datapack, n_distractors) if uses_mem else None
     doc = team_doc(n_distractors=n_distractors)  # all 10 facts (+N distractors), whatever subset of tasks runs
     spent = 0.0
     adapter = ADAPTERS[agent]()
-    run_id = f"{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}_{agent}_{memory_kind if 'with' in conditions else '-'.join(conditions)}{f'_n{n_distractors}' if n_distractors else ''}"
+    run_id = f"{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}_{agent}_{(memory_kind + ('-hint' if 'with_hint' in conditions else '')) if uses_mem else '-'.join(conditions)}{f'_n{n_distractors}' if n_distractors else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{run_id}.jsonl"
     rows = []
@@ -66,13 +69,15 @@ def run(agent: str, memory_kind: str, teach: bool, repeats: int, only: list[str]
                     with tempfile.TemporaryDirectory() as d:
                         ws = fresh_workspace(pathlib.Path(d))
                         t0 = time.time()
-                        usage = adapter.run(ws, t, mem if cond == "with" else None, doc=doc if cond == "doc" else None)
+                        kw = {"hint": HINT_NOTE} if cond == "with_hint" else {}
+                        usage = adapter.run(ws, t, mem if cond in MEMORY_CONDITIONS else None,
+                                            doc=doc if cond == "doc" else None, **kw)
                         passed, check_out = run_hidden_check(ws, t["id"])
-                    if cond == "with" and hasattr(mem, "record_decision"):
+                    if cond in MEMORY_CONDITIONS and hasattr(mem, "record_decision"):
                         mem.record_decision(f"{adapter.name}:shop", usage["memory_ids_used"],
                                             "pass" if passed else "fail", task=f"task {t['id']}")
                     row = {"run_id": run_id, "task": t["id"], "condition": cond, "repeat": rep, "agent": adapter.name,
-                           "memory": memory_kind if cond == "with" else ("doc" if cond == "doc" else None), "passed": passed, "n_distractors": n_distractors,
+                           "memory": memory_kind if cond in MEMORY_CONDITIONS else ("doc" if cond == "doc" else None), "passed": passed, "n_distractors": n_distractors,
                            "wall_s": round(time.time() - t0, 2), **usage,
                            "check_tail": "" if passed else check_out[-300:]}
                     spent += row.get("cost_usd") or 0.0

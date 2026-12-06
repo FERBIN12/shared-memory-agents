@@ -85,6 +85,22 @@ cents fact for task 01, "Add a `total` property to `Order`": the prompt never me
 their own queries and found the fact in every WITH run (30/30 Claude Code, 24/24 Antigravity), but a shared memory
 is only as good as the question the agent asks it.
 
+### Retrieval hint experiment (new condition `with_hint`, N=500)
+`results/retrieval_hint_1206.md`. Same as WITH Meko at N=500, plus one generic instruction: search memory with short
+topic words (examples given: "money", "pricing", "time zones"), and query again if the first search returns nothing
+relevant. A unit test checks the hint holds no fact marker or fact text. Claude Code claude-haiku-5-5, 10 tasks x 3.
+
+| condition | pass | tokens_in | cost $ | Meko calls | task 03 | task 10 |
+|---|---|---|---|---|---|---|
+| DOC | 30/30 | 5,478,156 | 0.253 | 0 | 3/3 | 3/3 |
+| WITH Meko | 24/30 | 3,144,706 | 0.151 | 30 | 0/3 | 0/3 |
+| WITH Meko + hint | 27/30 | 3,795,867 | 0.180 | 57 | 3/3 | 0/3 |
+
+Reading: the hint fixed task 03 but not task 10, and cost about 20% more than plain Meko (still 29% cheaper than
+DOC). Caveat: "time zones" in the examples is close to task 03's topic and the agent reused it in its second query,
+so the 03 fix is not clean evidence for a generic hint. Task 10 (no example word points at it) still missed: the
+agent searched for schema and migration notes, never for API compatibility.
+
 ### What did not work
 Aider with a local 3B model (qwen2.5:3b and qwen2.5-coder:3b through Ollama) was tried first as the second agent.
 It failed the smoke tasks both with and without memory (edits to wrong file paths, broken whole-file edits) and its

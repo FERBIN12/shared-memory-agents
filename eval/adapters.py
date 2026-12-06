@@ -23,7 +23,7 @@ class ScriptedAgent:
 
     name = "scripted-fake"
 
-    def run(self, ws, task, memory, doc=None):
+    def run(self, ws, task, memory, doc=None, hint=None):
         context, used = doc or "", []
         if doc and task["fact_marker"].lower() in doc.lower():
             used = ["doc"]
@@ -55,6 +55,14 @@ MEMORY_NOTE = ("This team shares one memory across coding agents in Meko (MCP se
                "the meko tool memory_search with query=<a short description of what you are about to change>, "
                "agent_id=\"{agent}\", datapack_id=\"{dp}\", conversation_id=\"{cv}\", limit=5, and follow any "
                "project conventions, audit rules or past-bug notes it returns.")
+# with_hint condition only: a GENERIC retrieval instruction. It must never contain a hidden fact or a task answer
+# (tests/test_eval_harness.py asserts no fact marker appears in it). Disclosure: the example topic words were
+# written by someone who knows the task set, and "time zones" is close to task 03's topic (see EVAL.md).
+HINT_NOTE = ("How to search memory: the task text often does not name the team rule that applies. Before coding, "
+             "think about which topics or domains the change touches and call memory_search with short topic words "
+             "(for example \"money\", \"pricing\", \"time zones\"), not only with the task wording. If the first "
+             "query returns nothing clearly relevant to this change, run at least one more memory_search with "
+             "different topic words before you start editing.")
 
 
 def _meko_hits(content) -> list[dict]:
@@ -87,8 +95,10 @@ class ClaudeCodeAdapter:
     model = _os.environ.get("CC_MODEL", "claude-haiku-5-5")
     max_turns = int(_os.environ.get("CC_MAX_TURNS", "20"))
 
-    def run(self, ws, task, memory, doc=None):
+    def run(self, ws, task, memory, doc=None, hint=None):
         agent_id = f"{self.name}:shop"
+        if hint and memory is None:
+            raise ValueError("the retrieval hint only makes sense with memory attached")
         system = BASE_PROMPT + ("\n\n" + doc if doc else "")
         cmd = ["claude", "-p", task["prompt"], "--model", self.model, "--output-format", "stream-json",
                "--verbose", "--max-turns", str(self.max_turns), "--setting-sources", "project,local",
@@ -98,6 +108,8 @@ class ClaudeCodeAdapter:
         if memory is not None:
             cv = memory.conversation(agent_id)
             system += "\n\n" + MEMORY_NOTE.format(agent=agent_id, dp=memory.datapack_id, cv=cv)
+            if hint:
+                system += "\n\n" + hint
             cfg = _tf.NamedTemporaryFile("w", suffix=".json", delete=False)
             _json.dump({"mcpServers": {"meko": {"type": "http", "url": "https://mcp.mekodata.ai/mcp",
                         "headers": {"Authorization": "Bearer " + _os.environ["MEKO_API_KEY"]}}}}, cfg)
@@ -112,7 +124,7 @@ class ClaudeCodeAdapter:
         tdir = _os.environ.get("CC_TRANSCRIPT_DIR")
         if tdir:
             _os.makedirs(tdir, exist_ok=True)
-            tag = "with" if memory is not None else ("doc" if doc else "without")
+            tag = ("with_hint" if hint else "with") if memory is not None else ("doc" if doc else "without")
             with open(_os.path.join(tdir, f"task{task['id']}_{tag}_{_os.getpid()}_{int(__import__('time').time())}.jsonl"), "w") as fh:
                 fh.write(r.stdout)
         result, searches, used, returned = {}, 0, [], []
