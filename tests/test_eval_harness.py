@@ -103,3 +103,16 @@ def test_retrieval_hint_is_generic_and_only_in_with_hint(tmp_path, monkeypatch):
     assert [r["condition"] for r in rows] == ["with", "with_hint"]
     assert all(r["memory"] == "local" for r in rows)
     assert summarize(rows)["with_hint"]["n"] == 1
+
+
+def test_neutral_hint_words_match_no_task(tmp_path):
+    from eval.adapters import HINT_NOTE_NEUTRAL
+    low = HINT_NOTE_NEUTRAL.lower()
+    for w in ("money", "pricing", "time zone"):
+        assert w not in low, w
+    for t in load_tasks():
+        assert t["fact_marker"].lower() not in low, t["id"]
+        for w in ("email", "permission", "image"):
+            assert w not in t["prompt"].lower() and w not in t["fact"].lower(), (t["id"], w)
+    out, rows = run("scripted", "local", True, 1, ["01"], tmp_path, conditions=("with_hint_neutral",))
+    assert "local-hintneutral" in out.name and rows[0]["memory"] == "local"

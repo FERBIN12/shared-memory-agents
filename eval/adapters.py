@@ -63,6 +63,10 @@ HINT_NOTE = ("How to search memory: the task text often does not name the team r
              "(for example \"money\", \"pricing\", \"time zones\"), not only with the task wording. If the first "
              "query returns nothing clearly relevant to this change, run at least one more memory_search with "
              "different topic words before you start editing.")
+# with_hint_neutral: same instruction, but the example words overlap NO task (fairer test after the 12-06 caveat
+# that "time zones" in HINT_NOTE matched task 03).
+HINT_NOTE_NEUTRAL = HINT_NOTE.replace('"money", "pricing", "time zones"', '"email delivery", "user permissions", "image sizes"')
+assert HINT_NOTE_NEUTRAL != HINT_NOTE
 
 
 def _meko_hits(content) -> list[dict]:
@@ -124,7 +128,7 @@ class ClaudeCodeAdapter:
         tdir = _os.environ.get("CC_TRANSCRIPT_DIR")
         if tdir:
             _os.makedirs(tdir, exist_ok=True)
-            tag = ("with_hint" if hint else "with") if memory is not None else ("doc" if doc else "without")
+            tag = (("with_hint_neutral" if hint == HINT_NOTE_NEUTRAL else "with_hint") if hint else "with") if memory is not None else ("doc" if doc else "without")
             with open(_os.path.join(tdir, f"task{task['id']}_{tag}_{_os.getpid()}_{int(__import__('time').time())}.jsonl"), "w") as fh:
                 fh.write(r.stdout)
         result, searches, used, returned = {}, 0, [], []

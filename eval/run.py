@@ -5,7 +5,8 @@ Usage:
   python -m eval.run --agent scripted --memory meko --teach     # real Meko search, still zero LLM spend
   python -m eval.run --agent claude_code --conditions doc --max-cost 1.0   # DOC baseline only, spend-capped
 Conditions: without (no shared memory), with (Meko attached), doc (no Meko, all team facts pasted in the prompt),
-with_hint (Meko attached + one generic "search by topic words, retry if nothing relevant" instruction, HINT_NOTE).
+with_hint (Meko attached + one generic "search by topic words, retry if nothing relevant" instruction, HINT_NOTE),
+with_hint_neutral (same, but its example topic words match no task, HINT_NOTE_NEUTRAL).
 Output: results/<run_id>.jsonl, one row per (task, condition, repeat), plus a summary on stdout.
 """
 from __future__ import annotations
@@ -17,11 +18,12 @@ import pathlib
 import tempfile
 import time
 
-from .adapters import ADAPTERS, HINT_NOTE
+from .adapters import ADAPTERS, HINT_NOTE, HINT_NOTE_NEUTRAL
 from .harness import ROOT, LocalMemory, all_facts, fresh_workspace, load_tasks, run_hidden_check, team_doc
 
-CONDITIONS = ("without", "with", "doc", "with_hint")
-MEMORY_CONDITIONS = ("with", "with_hint")
+CONDITIONS = ("without", "with", "doc", "with_hint", "with_hint_neutral")
+MEMORY_CONDITIONS = ("with", "with_hint", "with_hint_neutral")
+HINTS = {"with_hint": HINT_NOTE, "with_hint_neutral": HINT_NOTE_NEUTRAL}
 
 TEACHER = "claude_code:shop"
 
@@ -55,7 +57,7 @@ def run(agent: str, memory_kind: str, teach: bool, repeats: int, only: list[str]
     doc = team_doc(n_distractors=n_distractors)  # all 10 facts (+N distractors), whatever subset of tasks runs
     spent = 0.0
     adapter = ADAPTERS[agent]()
-    run_id = f"{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}_{agent}_{(memory_kind + ('-hint' if 'with_hint' in conditions else '')) if uses_mem else '-'.join(conditions)}{f'_n{n_distractors}' if n_distractors else ''}"
+    run_id = f"{dt.datetime.now().strftime('%Y%m%d_%H%M%S')}_{agent}_{(memory_kind + ('-hintneutral' if 'with_hint_neutral' in conditions else '-hint' if 'with_hint' in conditions else '')) if uses_mem else '-'.join(conditions)}{f'_n{n_distractors}' if n_distractors else ''}"
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{run_id}.jsonl"
     rows = []
@@ -69,7 +71,7 @@ def run(agent: str, memory_kind: str, teach: bool, repeats: int, only: list[str]
                     with tempfile.TemporaryDirectory() as d:
                         ws = fresh_workspace(pathlib.Path(d))
                         t0 = time.time()
-                        kw = {"hint": HINT_NOTE} if cond == "with_hint" else {}
+                        kw = {"hint": HINTS[cond]} if cond in HINTS else {}
                         usage = adapter.run(ws, t, mem if cond in MEMORY_CONDITIONS else None,
                                             doc=doc if cond == "doc" else None, **kw)
                         passed, check_out = run_hidden_check(ws, t["id"])
