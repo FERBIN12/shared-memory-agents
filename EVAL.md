@@ -34,3 +34,6 @@ if nothing relevant" instruction, `HINT_NOTE` in eval/adapters.py, checked by a 
 N=500, 10 tasks x 3 (`results/retrieval_hint_1206.md`, `scripts/hint_table.py`). 27/30 vs 24/30 for plain Meko and
 30/30 for DOC; task 03 fixed, task 10 still missed; about 20% more cost than plain Meko. The example words were
 chosen with knowledge of the tasks and one ("time zones") overlaps task 03, so this is not a clean test of a generic hint.
+Fairer re-test (Dec 6): `with_hint_neutral` = same instruction, example words "email delivery", "user permissions",
+"image sizes" (unit test: none appear in any task prompt or fact). 26/30, task 03 2/3, task 10 0/3, $0.169 for 30
+runs (results/20261206_062222_claude_code_meko-hintneutral_n500.jsonl).

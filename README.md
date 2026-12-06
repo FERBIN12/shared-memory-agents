@@ -85,7 +85,7 @@ cents fact for task 01, "Add a `total` property to `Order`": the prompt never me
 their own queries and found the fact in every WITH run (30/30 Claude Code, 24/24 Antigravity), but a shared memory
 is only as good as the question the agent asks it.
 
-### Retrieval hint experiment (new condition `with_hint`, N=500)
+### Retrieval hint experiment (conditions `with_hint` and `with_hint_neutral`, N=500)
 `results/retrieval_hint_1206.md`. Same as WITH Meko at N=500, plus one generic instruction: search memory with short
 topic words (examples given: "money", "pricing", "time zones"), and query again if the first search returns nothing
 relevant. A unit test checks the hint holds no fact marker or fact text. Claude Code claude-haiku-5-5, 10 tasks x 3.
@@ -95,11 +95,15 @@ relevant. A unit test checks the hint holds no fact marker or fact text. Claude 
 | DOC | 30/30 | 5,478,156 | 0.253 | 0 | 3/3 | 3/3 |
 | WITH Meko | 24/30 | 3,144,706 | 0.151 | 30 | 0/3 | 0/3 |
 | WITH Meko + hint | 27/30 | 3,795,867 | 0.180 | 57 | 3/3 | 0/3 |
+| WITH Meko + neutral hint | 26/30 | 3,320,916 | 0.169 | 55 | 2/3 | 0/3 |
 
-Reading: the hint fixed task 03 but not task 10, and cost about 20% more than plain Meko (still 29% cheaper than
-DOC). Caveat: "time zones" in the examples is close to task 03's topic and the agent reused it in its second query,
-so the 03 fix is not clean evidence for a generic hint. Task 10 (no example word points at it) still missed: the
-agent searched for schema and migration notes, never for API compatibility.
+Reading: the first hint fixed task 03 but not task 10. Its example "time zones" is close to task 03's topic and the
+agent reused it, so it was not a clean test. The neutral hint (`with_hint_neutral`) is the same instruction with
+example words that match no task ("email delivery", "user permissions", "image sizes"; a unit test checks this). It
+still lifted pass rate from 24/30 to 26/30 and fixed task 03 in 2 of 3 runs, for about 12% more cost than plain Meko
+(and 33% less than DOC). Task 10 missed under every memory condition: the agent searched for schema and migration
+notes, never for API compatibility. So a generic "search by topic, then search again" instruction helps, but it does
+not close the gap to pasting every fact.
 
 ### What did not work
 Aider with a local 3B model (qwen2.5:3b and qwen2.5-coder:3b through Ollama) was tried first as the second agent.
