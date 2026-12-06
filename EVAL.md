@@ -27,4 +27,4 @@ or excluded run is listed with its reason. Budget: bounded task set, small model
 
 Scaling test (added Dec 5): the same 10 tasks with N in {0, 100, 500} synthetic distractor facts, DOC vs Meko
 (`results/scaling_1205.md`, `scripts/gen_distractors.py`, `scripts/teach_scale.py`, `scripts/scaling_table.py`;
-run with `eval.run --distractors N --datapack contextcon-scale-N`). One repeat per cell, so rates are coarse.
+run with `eval.run --distractors N --datapack contextcon-scale-N`). One repeat per cell at N=0/100, three at N=500 (pooled from two run files).
