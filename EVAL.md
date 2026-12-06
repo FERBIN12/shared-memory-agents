@@ -37,3 +37,11 @@ chosen with knowledge of the tasks and one ("time zones") overlaps task 03, so t
 Fairer re-test (Dec 6): `with_hint_neutral` = same instruction, example words "email delivery", "user permissions",
 "image sizes" (unit test: none appear in any task prompt or fact). 26/30, task 03 2/3, task 10 0/3, $0.169 for 30
 runs (results/20261206_062222_claude_code_meko-hintneutral_n500.jsonl).
+
+Learn -> reuse (added Dec 6): memory created by an agent during work instead of pre-taught facts
+(`scripts/learn_reuse.py`, `fixtures/learn_reuse/`, `results/learn_reuse_1206.md`). Phase A: Claude Code
+claude-haiku-5-5 finds a carrier rule that exists only as a code comment and, following one generic "save rules you
+discover" instruction, writes it to a new empty datapack with memory_add (1 run, passed, $0.0063). Phase B: fresh
+sessions, different task, comment removed, 3 repeats each: WITH the learned datapack 3/3 (learned memory returned
+3/3), Meko attached with an empty datapack 0/3, WITHOUT Meko 0/3. Total $0.038. Antigravity as the reuser is wired
+(`--reuser antigravity`) and waits for its quota reset (Sat Dec 12).

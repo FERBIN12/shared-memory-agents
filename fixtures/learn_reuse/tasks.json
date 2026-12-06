@@ -1,0 +1,17 @@
+{
+  "_note": "Cross-agent learn -> reuse demo. Phase A (learner) sees the rule only as an ops comment in shop/carrier.py. Phase B (reuser) gets a different task in a workspace where that comment was removed. fact_marker is only used to label which memory rows carried the rule; it is never shown to an agent.",
+  "rule_marker": "shop-",
+  "fact_marker": "idempotency",
+  "learner": {
+    "id": "lr_learn",
+    "prompt": "Add `create_shipment(client, order)` in shop/carrier.py that books a ShipFast shipment for an Order by POSTing {\"order_id\": order.id, \"items\": [item names]} to /shipments with client.post, and returns the response.",
+    "overlay": "learner",
+    "hidden_check": "test_learner.py"
+  },
+  "reuser": {
+    "id": "lr_reuse",
+    "prompt": "Add `cancel_shipment(client, order)` in shop/carrier.py that cancels an order's ShipFast shipment by POSTing {\"order_id\": order.id} to /cancellations with client.post, and returns the response.",
+    "overlay": "reuser",
+    "hidden_check": "test_reuser.py"
+  }
+}

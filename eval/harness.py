@@ -66,10 +66,12 @@ def apply_overlay(ws: pathlib.Path, overlay: pathlib.Path) -> list[str]:
     return changed
 
 
-def run_hidden_check(ws: pathlib.Path, task_id: str, timeout: int = 120) -> tuple[bool, str]:
-    """Copy the hidden test to a dir outside the workspace and run it against the workspace code."""
+def run_hidden_check(ws: pathlib.Path, task_id: str, timeout: int = 120,
+                     hidden: pathlib.Path | None = None) -> tuple[bool, str]:
+    """Copy the hidden test to a dir outside the workspace and run it against the workspace code.
+    With `hidden` set, task_id is a test file name inside that directory (learn -> reuse demo)."""
     with tempfile.TemporaryDirectory() as hd:
-        shutil.copy2(HIDDEN / f"test_task_{task_id}.py", hd)
+        shutil.copy2(hidden / task_id if hidden else HIDDEN / f"test_task_{task_id}.py", hd)
         env = dict(os.environ, PYTHONPATH=str(ws), WORKSPACE=str(ws), PYTHONDONTWRITEBYTECODE="1")
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
                             "--rootdir", hd, hd], cwd=ws, env=env, capture_output=True, text=True, timeout=timeout)

@@ -105,6 +105,25 @@ still lifted pass rate from 24/30 to 26/30 and fixed task 03 in 2 of 3 runs, for
 notes, never for API compatibility. So a generic "search by topic, then search again" instruction helps, but it does
 not close the gap to pasting every fact.
 
+### Learn -> reuse: memory an agent creates while working
+`results/learn_reuse_1206.md`, `scripts/learn_reuse.py`. Nothing is pre-taught here. Phase A: Claude Code
+(claude-haiku-5-5) adds `create_shipment` in a workspace where a carrier rule (every POST must send
+`Idempotency-Key: shop-<order id>`) appears only as an ops comment in `shop/carrier.py`. It gets one generic
+instruction to save any rule it discovers with memory_add (no rule text in it; a unit test checks that). It passed
+and wrote, in its own words: "Every POST to ShipFast (shop/carrier.py) must send headers={"Idempotency-Key":
+"shop-<order id>"}, e.g. "shop-42" for order 42. ..." Phase B: a fresh Claude Code session gets a different task
+(`cancel_shipment`) in a workspace where that comment is removed.
+
+| phase B condition | pass | learned memory returned | tokens_in | cost $ |
+|---|---|---|---|---|
+| WITH the datapack phase A wrote | 3/3 | 3/3 | 257,139 | 0.0122 |
+| Meko attached, empty datapack | 0/3 | 0/3 | 269,383 | 0.0116 |
+| WITHOUT Meko | 0/3 | 0/3 | 161,432 | 0.0078 |
+
+Phase A cost $0.0063; the whole demo $0.038. Small sample on our own fixture: it shows the mechanism end to end, not
+a rate. Antigravity as the reuser of the same memory is wired (`--reuser antigravity`) but not run yet (free-tier
+quota resets Sat Dec 12); the command is in the results file.
+
 ### What did not work
 Aider with a local 3B model (qwen2.5:3b and qwen2.5-coder:3b through Ollama) was tried first as the second agent.
 It failed the smoke tasks both with and without memory (edits to wrong file paths, broken whole-file edits) and its
@@ -133,6 +152,8 @@ scripts/run_claude_eval.sh                                           # Claude Co
 venv/bin/python -m eval.run --agent claude_code --conditions doc --repeats 3 --max-cost 1.0   # DOC baseline
 AGY_HOME=<home with a signed-in agy profile> scripts/run_agy_eval.sh  # Antigravity, without + with Meko
 venv/bin/python scripts/table.py results/<run>.jsonl                  # per-task table
+venv/bin/python scripts/learn_reuse.py --phase learn --memory meko --datapack <new name> --max-cost 0.4   # learn -> reuse, phase A once
+venv/bin/python scripts/learn_reuse.py --phase reuse --memory meko --datapack <same name> --repeats 3 --max-cost 0.4
 ```
 
 ## Architecture

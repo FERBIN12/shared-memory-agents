@@ -131,7 +131,7 @@ class ClaudeCodeAdapter:
             tag = (("with_hint_neutral" if hint == HINT_NOTE_NEUTRAL else "with_hint") if hint else "with") if memory is not None else ("doc" if doc else "without")
             with open(_os.path.join(tdir, f"task{task['id']}_{tag}_{_os.getpid()}_{int(__import__('time').time())}.jsonl"), "w") as fh:
                 fh.write(r.stdout)
-        result, searches, used, returned = {}, 0, [], []
+        result, searches, used, returned, writes = {}, 0, [], [], []
         for line in r.stdout.splitlines():
             try:
                 ev = _json.loads(line)
@@ -144,6 +144,8 @@ class ClaudeCodeAdapter:
                     continue
                 if part.get("type") == "tool_use" and part.get("name", "").startswith("mcp__meko__"):
                     searches += 1
+                    if part["name"] == "mcp__meko__memory_add":
+                        writes.append(str((part.get("input") or {}).get("text", "")))
                 if part.get("type") == "tool_result":
                     for h in _meko_hits(part.get("content")):
                         returned.append(h.get("id"))
@@ -154,6 +156,7 @@ class ClaudeCodeAdapter:
         return {"tokens_in": tin, "tokens_out": u.get("output_tokens", 0), "llm_calls": result.get("num_turns", 0),
                 "memory_ids_used": sorted(set(used)), "fake": False, "cost_usd": result.get("total_cost_usd"),
                 "meko_tool_calls": searches, "memory_ids_returned": sorted(set(filter(None, returned))), "model": self.model,
+                "memory_writes": writes,
                 "notes": (result.get("result") or r.stderr or "")[-300:]}
 
 
@@ -231,12 +234,16 @@ class AntigravityAdapter:
         env = dict(_os.environ, HOME=_os.environ.get("AGY_HOME", _os.path.expanduser("~")))
         return _sp.run(["agy", *args], env=env, capture_output=True, text=True, **kw)
 
-    def run(self, ws, task, memory, doc=None):
+    def run(self, ws, task, memory, doc=None, hint=None):
         agent_id = f"{self.name}:shop"
+        if hint and memory is None:
+            raise ValueError("the extra memory instruction only makes sense with memory attached")
         text = BASE_PROMPT + ("\n\n" + doc if doc else "")
         if memory is not None:
             cv = memory.conversation(agent_id)
             text += "\n\n" + MEMORY_NOTE.format(agent=agent_id, dp=memory.datapack_id, cv=cv)
+            if hint:
+                text += "\n\n" + hint
         self._agy("mcp", "enable" if memory is not None else "disable", "meko", timeout=60)
         r = self._agy("-p", text + "\n\nTask: " + task["prompt"], "--output-format", "stream-json",
                       "--dangerously-skip-permissions", "--model", self.model, "--print-timeout", "840s",
@@ -247,7 +254,7 @@ class AntigravityAdapter:
             tag = "with" if memory is not None else "without"
             with open(_os.path.join(tdir, f"agy_task{task['id']}_{tag}_{_os.getpid()}_{int(__import__('time').time())}.jsonl"), "w") as fh:
                 fh.write(r.stdout)
-        result, calls, mcp_calls, used, returned = {}, 0, 0, [], []
+        result, calls, mcp_calls, used, returned, writes = {}, 0, 0, [], [], []
         for line in r.stdout.splitlines():
             try:
                 ev = _json.loads(line)
@@ -263,6 +270,8 @@ class AntigravityAdapter:
             ti = su.get("tool_info") or {}
             if su.get("tool_name") == "call_mcp_tool" and (ti.get("parameters") or {}).get("ServerName") == "meko":
                 mcp_calls += 1
+                if (ti.get("parameters") or {}).get("ToolName") == "memory_add":
+                    writes.append(str(((ti.get("parameters") or {}).get("Arguments") or {}).get("text", "")))
                 for h in _meko_hits(ti.get("output") or ""):
                     returned.append(h.get("id"))
                     if task["fact_marker"].lower() in h.get("memory", "").lower():
@@ -271,7 +280,7 @@ class AntigravityAdapter:
         return {"tokens_in": u.get("input_tokens", 0) + u.get("cache_read_tokens", 0),
                 "tokens_out": u.get("output_tokens", 0) + u.get("thinking_tokens", 0), "llm_calls": calls,
                 "memory_ids_used": sorted(set(filter(None, used))), "memory_ids_returned": sorted(set(filter(None, returned))),
-                "meko_tool_calls": mcp_calls, "fake": False, "cost_usd": 0.0, "model": self.model,
+                "meko_tool_calls": mcp_calls, "memory_writes": writes, "fake": False, "cost_usd": 0.0, "model": self.model,
                 "infra_error": result.get("error") if result.get("status") == "ERROR" else None,
                 "notes": (result.get("response") or result.get("status") or r.stderr or "")[-300:]}
 
