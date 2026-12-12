@@ -1,6 +1,6 @@
 # Evaluation design
 
-Results: results/claude_code_eval_1205.md, results/antigravity_eval_1205.md, results/claude_code_doc_1205.md.
+Results: results/claude_code_eval_1205.md, results/antigravity_eval_1212.md, results/claude_code_doc_1205.md.
 This file is the original plan; where the build differs, the README describes what was actually run.
 
 Question: does one shared Meko memory let a second, different coding agent reuse what the first one learned?
@@ -43,5 +43,5 @@ Learn -> reuse (added Dec 6): memory created by an agent during work instead of 
 claude-haiku-5-5 finds a carrier rule that exists only as a code comment and, following one generic "save rules you
 discover" instruction, writes it to a new empty datapack with memory_add (1 run, passed, $0.0063). Phase B: fresh
 sessions, different task, comment removed, 3 repeats each: WITH the learned datapack 3/3 (learned memory returned
-3/3), Meko attached with an empty datapack 0/3, WITHOUT Meko 0/3. Total $0.038. Antigravity as the reuser is wired
-(`--reuser antigravity`) and waits for its quota reset (Sat Dec 12).
+3/3), Meko attached with an empty datapack 0/3, WITHOUT Meko 0/3. Total $0.038. Dec 12, Antigravity as the reuser
+(`--reuser antigravity`, results/learn_reuse_antigravity_1212.md): WITH 3/3, empty datapack 0/3, WITHOUT 0/3.

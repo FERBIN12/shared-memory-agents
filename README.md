@@ -27,17 +27,21 @@ memory (tasks 03, 05, 10) went from 0/9 without Meko to 8/9 with it. In all 30 W
 memory_search returned the task's fact.
 
 ### Google Antigravity CLI (gemini-4-hydrogen-low, free tier)
-Source: `results/20261205_123403_antigravity_meko.jsonl`, table `results/antigravity_eval_1205.md`.
+Sources: `results/20261205_123403_antigravity_meko.jsonl` (tasks 01-08) and `results/20261212_092037_antigravity_meko.jsonl`
+(tasks 09-10), merged in `results/antigravity_merged_1212.jsonl`, table `results/antigravity_eval_1212.md`.
 Antigravity reads the facts that were written under Claude Code's agent id, through its own MCP client.
 
-| condition (tasks 01-08) | pass | tokens_in | LLM calls |
+| condition (10 tasks x 3) | pass | tokens_in | LLM calls |
 |---|---|---|---|
-| WITHOUT Meko | 17/24 | 1,655,544 | 144 |
-| WITH Meko | 24/24 | 1,561,454 | 114 |
+| WITHOUT Meko | 20/30 | 2,043,484 | 179 |
+| WITH Meko | 30/30 | 2,019,195 | 148 |
 
-The free tier hit its quota during task 09. 8 runs that ended in the provider's quota error before the agent
-could work are excluded and listed in the table file. Tasks 09-10 are pending a rerun after the quota resets; no
-claim covers them for this agent yet.
+The free tier hit its quota during task 09 on Dec 5, so tasks 09-10 were rerun in full (3 x 2) on Dec 12 after the
+reset. The Dec 5 rows for those two tasks are left out of the merge: 8 had ended in the provider's quota error, and
+the 4 that did finish (task 09: without 3/3, with 1/1) agree with the rerun (task 09: 3/3 both ways). Task 10, a
+memory-only fact (keep the old API name working with a deprecation warning), went 0/3 without to 3/3 with Meko.
+The three memory-only tasks (03, 05, 10) went 1/9 without to 9/9 with. In all 30 WITH runs the agent's own
+memory_search returned the task's fact.
 
 ### Baseline: paste the whole notes document instead (DOC)
 Is a shared memory better than just pasting every fact into the prompt? Same Claude Code setup, no Meko, all 10
@@ -82,7 +86,7 @@ the distractors are templated sentences, so a real messy notes file may be harde
 In a zero-LLM smoke test (`results/harness_smoke/20261205_062827_scripted_meko.jsonl`, a scripted fake agent that
 searches Meko with the raw task prompt) Meko returned the right fact for 9 of 10 tasks. It missed the integer
 cents fact for task 01, "Add a `total` property to `Order`": the prompt never mentions money. Real agents wrote
-their own queries and found the fact in every WITH run (30/30 Claude Code, 24/24 Antigravity), but a shared memory
+their own queries and found the fact in every WITH run (30/30 Claude Code, 30/30 Antigravity), but a shared memory
 is only as good as the question the agent asks it.
 
 ### Retrieval hint experiment (conditions `with_hint` and `with_hint_neutral`, N=500)
@@ -121,8 +125,17 @@ and wrote, in its own words: "Every POST to ShipFast (shop/carrier.py) must send
 | WITHOUT Meko | 0/3 | 0/3 | 161,432 | 0.0078 |
 
 Phase A cost $0.0063; the whole demo $0.038. Small sample on our own fixture: it shows the mechanism end to end, not
-a rate. Antigravity as the reuser of the same memory is wired (`--reuser antigravity`) but not run yet (free-tier
-quota resets Sat Dec 12); the command is in the results file.
+a rate. 
+Across agents (Dec 12, `results/learn_reuse_antigravity_1212.md`): the same memory Claude Code wrote, read by fresh
+Google Antigravity sessions on the same task:
+
+| phase B, reuser = Antigravity | pass | learned memory returned |
+|---|---|---|
+| WITH the datapack Claude Code wrote | 3/3 | 3/3 |
+| Meko attached, empty datapack | 0/3 | 0/3 |
+| WITHOUT Meko | 0/3 | 0/3 |
+
+A rule one coding agent learned while working reached a different coding agent product through Meko.
 
 ### What did not work
 Aider with a local 3B model (qwen2.5:3b and qwen2.5-coder:3b through Ollama) was tried first as the second agent.
@@ -134,7 +147,7 @@ diff mode got stuck in retry loops, so it was replaced by Antigravity. The adapt
 how each agent did with and without it, built only from the result files. Live:
 https://ferbin12.github.io/shared-memory-agents/trace.html . Locally: open `docs/trace.html` in a browser. Rebuild it:
 ```bash
-venv/bin/python scripts/trace_view.py results/20261205_092515_claude_code_meko.jsonl results/20261205_123403_antigravity_meko.jsonl > docs/trace.html
+venv/bin/python scripts/trace_view.py results/20261205_092515_claude_code_meko.jsonl results/antigravity_merged_1212.jsonl > docs/trace.html
 ```
 
 ## Setup
